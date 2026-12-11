@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BioMotion Lab · Análisis biomecánico de video</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --surface-2: #222224;
+    --line: #303030;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --accent: #338ced;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+    --ghost: #00d0aa;
+    --r: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text-primary); font: 14px/1.45 Inter, system-ui, sans-serif; }
+  button, select, input { font: inherit; color: inherit; }
+  .muted { color: var(--text-secondary); }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand svg { width: 26px; height: 26px; }
+  header .spacer { flex: 1; }
+  .btn { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; transition: border-color .15s, background .15s; white-space: nowrap; }
+  .btn:hover { border-color: #4a4a4a; background: #2a2a2c; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #2a7dd6; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+  select, input[type=number] { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .hidden { display: none !important; }
+
+  /* --- inicio --- */
+  #intro { max-width: 880px; margin: 56px auto; padding: 0 24px; }
+  #intro h1 { font-size: 34px; letter-spacing: -0.02em; margin: 0 0 8px; }
+  #intro p.lead { color: var(--text-secondary); font-size: 16px; margin: 0 0 28px; max-width: 640px; }
+  #drop { border: 1.5px dashed #3a3a3a; border-radius: var(--r); padding: 44px 24px; text-align: center; background: var(--surface-1); cursor: pointer; transition: border-color .15s, background .15s; }
+  #drop.over, #drop:hover { border-color: var(--accent); background: #1c2230; }
+  #drop .big { font-size: 17px; font-weight: 600; margin-top: 10px; }
+  #drop.has { border-style: solid; border-color: #3a3a3a; padding: 18px; display: flex; gap: 18px; align-items: center; text-align: left; }
+  #drop video { width: 220px; border-radius: 8px; background: #000; }
+  .opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 18px 0 22px; }
+  .feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 40px; }
+  .feat div { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+  .feat b { display: block; margin-bottom: 4px; }
+  .tips { margin-top: 18px; font-size: 13px; color: var(--text-secondary); }
+
+  /* --- procesando --- */
+  #processing { max-width: 720px; margin: 48px auto; padding: 0 24px; text-align: center; }
+  #procCanvas { width: 100%; max-height: 52vh; object-fit: contain; border-radius: var(--r); background: #000; }
+  .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; margin: 18px 0 8px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+
+  /* --- resultados --- */
+  #results { padding: 18px 24px 40px; }
+  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .toolbar h2 { margin: 0 12px 0 0; font-size: 18px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }
+  .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+  .panel h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .06em; }
+  #stage { position: relative; background: #000; border-radius: var(--r); overflow: hidden; }
+  #stage video, #stage canvas { display: block; width: 100%; height: auto; }
+  #stage canvas { position: absolute; inset: 0; height: 100%; pointer-events: none; }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .controls .btn { padding: 6px 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; font-size: 13px; user-select: none; }
+  .chip input { display: none; }
+  .chip:has(input:checked) { border-color: var(--accent); background: #1c2a40; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; }
+  #scrub { width: 100%; margin-top: 10px; accent-color: var(--accent); }
+  .time { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: 13px; min-width: 96px; }
+
+  .score { display: flex; gap: 16px; align-items: center; }
+  .ring { width: 104px; height: 104px; flex: none; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; flex: 1; }
+  .kpi .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 12px; color: var(--text-secondary); }
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .pattern { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .pattern:first-of-type { border-top: 0; padding-top: 0; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .badge.ok { background: rgba(10,172,35,.16); color: #4fd164; }
+  .badge.warn { background: rgba(251,179,21,.14); color: var(--warning); }
+  .badge.bad { background: rgba(220,60,61,.16); color: #ff7a7b; }
+  .reps { display: flex; flex-direction: column; gap: 10px; max-height: 560px; overflow: auto; }
+  .rep { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface-2); cursor: pointer; transition: border-color .15s; }
+  .rep:hover { border-color: #4a4a4a; }
+  .rep.active { border-color: var(--accent); }
+  .rep .top { display: flex; align-items: center; gap: 10px; }
+  .rep .num { font-weight: 700; }
+  .rep .sc { margin-left: auto; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rep .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0; font-size: 12px; color: var(--text-secondary); }
+  .rep .meta b { display: block; color: var(--text-primary); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .rep ul { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  .rep li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
+  .rep li .ic { flex: none; width: 16px; text-align: center; font-weight: 700; }
+  .rep li.ok .ic { color: var(--good); } .rep li.warn .ic { color: var(--warning); } .rep li.bad .ic { color: var(--critical); }
+  .rep .ghostbtn { font-size: 12px; padding: 3px 8px; margin-top: 8px; }
+  .charts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 18px; margin-top: 18px; }
+  .charts .wide { grid-column: 1 / -1; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+  .legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .svgwrap { position: relative; }
+  svg .grid { stroke: var(--line); stroke-width: 1; }
+  svg .axis { fill: var(--text-secondary); font-size: 11px; }
+  svg .val { fill: var(--text-primary); font-size: 11px; font-weight: 600; }
+  svg .repband { fill: rgba(51,140,237,0.07); }
+  svg .playhead { stroke: var(--text-primary); stroke-width: 1.5; }
+  svg .crosshair { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .bar.hover { filter: brightness(1.25); }
+  .tip { position: absolute; display: none; pointer-events: none; background: #0f0f10; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 150px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 5; }
+  .tip b { display: block; margin-bottom: 4px; }
+  .tip div { display: flex; align-items: center; gap: 6px; }
+  .tip div i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .tip div span { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  .note { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } .charts { grid-template-columns: 1fr; } .opts { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" fill="none" stroke="#338ced" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="6" r="3"/><path d="M16 9v9l-6 9M16 18l6 9M9 13l7 2 7-2"/></svg>
+    BioMotion Lab
+  </div>
+  <span class="muted">Análisis biomecánico de video</span>
+  <div class="spacer"></div>
+  <button class="btn hidden" id="newBtn">Nuevo video</button>
+</header>
+
+<!-- INICIO -->
+<section id="intro">
+  <h1>Analiza tu técnica con un video</h1>
+  <p class="lead">Sube un clip de tu ejercicio. Detectamos tu postura cuadro a cuadro, contamos repeticiones, medimos ángulos, velocidad y tempo, y te mostramos dónde cambia tu técnica entre una rep y otra. Todo se procesa en tu navegador: el video no sale de tu equipo.</p>
+  <div id="drop">
+    <input type="file" id="file" accept="video/*" hidden>
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#338ced" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+    <div class="big">Arrastra tu video aquí o haz clic para elegirlo</div>
+    <div class="muted">MP4, MOV o WebM · idealmente de 5 a 60 segundos</div>
+  </div>
+  <div class="opts">
+    <div class="field"><label for="optEx">Ejercicio</label>
+      <select id="optEx">
+        <option value="auto">Detectar automáticamente</option>
+        <option value="squat">Sentadilla</option>
+        <option value="deadlift">Peso muerto</option>
+        <option value="pushup">Flexión de brazos</option>
+        <option value="curl">Curl de bíceps</option>
+        <option value="press">Press militar</option>
+        <option value="lunge">Zancada</option>
+      </select></div>
+    <div class="field"><label for="optView">Ángulo de cámara</label>
+      <select id="optView"><option value="auto">Detectar</option><option value="lateral">Lateral</option><option value="frontal">Frontal / trasera</option><option value="oblicua">Oblicua (diagonal)</option></select></div>
+    <div class="field"><label for="optH">Estatura (cm) · para velocidad</label><input type="number" id="optH" value="175" min="120" max="230"></div>
+    <div class="field"><label for="optModel">Precisión</label>
+      <select id="optModel"><option value="lite">Rápida</option><option value="full" selected>Estándar</option><option value="heavy">Máxima (más lenta)</option></select></div>
+  </div>
+  <button class="btn primary" id="goBtn" disabled>Analizar video</button>
+  <p class="tips"><b>Para mejores resultados:</b> cámara fija a la altura de la cadera, cuerpo completo en cuadro, vista lateral para ángulos de rodilla, cadera y espalda, o vista frontal para valgo y simetría.</p>
+  <div class="feat">
+    <div><b>Ángulos articulares</b><span class="muted">Rodilla, cadera, codo, hombro e inclinación del tronco en cada cuadro.</span></div>
+    <div><b>Reps, tempo y velocidad</b><span class="muted">Conteo automático, duración por fase, velocidad media concéntrica y pérdida de velocidad.</span></div>
+    <div><b>Fantasma de comparación</b><span class="muted">Superpone tu mejor repetición sobre las demás para ver si repites el mismo error.</span></div>
+  </div>
+</section>
+
+<!-- PROCESANDO -->
+<section id="processing" class="hidden">
+  <canvas id="procCanvas"></canvas>
+  <div class="bar"><i id="procBar"></i></div>
+  <div id="procText" class="muted">Preparando…</div>
+  <button class="btn" id="cancelBtn" style="margin-top:14px">Cancelar</button>
+</section>
+
+<!-- RESULTADOS -->
+<section id="results" class="hidden">
+  <div class="toolbar">
+    <h2 id="resTitle">Análisis</h2>
+    <div class="field" style="flex-direction:row;align-items:center;gap:8px"><label for="resEx">Ejercicio</label>
+      <select id="resEx">
+        <option value="squat">Sentadilla</option><option value="deadlift">Peso muerto</option><option value="pushup">Flexión de brazos</option>
+        <option value="curl">Curl de bíceps</option><option value="press">Press militar</option><option value="lunge">Zancada</option>
+      </select></div>
+    <div class="field" style="flex-direction:row;align-items:center;gap:8px"><label for="resView">Vista</label>
+      <select id="resView"><option value="lateral">Lateral</option><option value="frontal">Frontal / trasera</option><option value="oblicua">Oblicua (diagonal)</option></select></div>
+    <div class="spacer" style="flex:1"></div>
+    <button class="btn" id="expVideo">Exportar video anotado</button>
+    <button class="btn" id="expCsv">CSV</button>
+    <button class="btn" id="expJson">Reporte JSON</button>
+  </div>
+  <div class="layout">
+    <div>
+      <div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Posición en el video">
+      <div class="controls">
+        <button class="btn" id="playBtn" title="Reproducir / pausa (espacio)">▶</button>
+        <button class="btn" id="prevF" title="Cuadro anterior (←)">⟨</button>
+        <button class="btn" id="nextF" title="Cuadro siguiente (→)">⟩</button>
+        <select id="speed" title="Velocidad"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>
+        <span class="time mono" id="time">0.00 / 0.00 s</span>
+        <span style="flex:1"></span>
+        <label class="chip"><input type="checkbox" id="tSkel" checked>Esqueleto</label>
+        <label class="chip"><input type="checkbox" id="tAng" checked>Ángulos</label>
+        <label class="chip"><input type="checkbox" id="tGhost" checked><span class="dot" style="background:var(--ghost)"></span>Fantasma</label>
+        <label class="chip"><input type="checkbox" id="tTrail" checked><span class="dot" style="background:var(--accent)"></span>Trayectoria</label>
+        <label class="chip"><input type="checkbox" id="tLoop">Repetir rep</label>
+      </div>
+      <div class="charts">
+        <div class="panel wide"><h3>Ángulos a lo largo del video</h3><div id="chTimeline"></div><p class="note">Haz clic en el gráfico para ir a ese instante. Las bandas marcan cada repetición.</p></div>
+        <div class="panel"><h3 id="phaseTitle">Comparación de reps por fase</h3><div id="chPhase"></div></div>
+        <div class="panel"><h3>Velocidad media concéntrica (m/s)</h3><div id="chVel"></div></div>
+        <div class="panel"><h3>Duración por rep (s)</h3><div id="chDur"></div></div>
+        <div class="panel wide"><h3>Tabla de repeticiones</h3><div id="repTable"></div><p class="note" id="scaleNote"></p></div>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="panel"><h3>Resumen</h3>
+        <div class="score">
+          <svg class="ring" viewBox="0 0 100 100" id="ring"></svg>
+          <div class="kpis" id="kpis"></div>
+        </div>
+      </div>
+      <div class="panel"><h3>Patrones detectados</h3><div id="patterns"></div></div>
+      <div class="panel"><h3>Repeticiones</h3><div class="reps" id="reps"></div></div>
+    </aside>
+  </div>
+</section>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
