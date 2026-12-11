@@ -17,7 +17,7 @@ fileIn.addEventListener('change', () => fileIn.files[0] && setFile(fileIn.files[
 
 function setFile(f) {
   if (!f.type.startsWith('video/') && !/\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name)) { alert('Ese archivo no parece un video.'); return; }
-  state.file = f;
+  state.file = f; state.demo = false;
   if (state.url) URL.revokeObjectURL(state.url);
   state.url = URL.createObjectURL(f);
   drop.classList.add('has');
@@ -28,6 +28,19 @@ function setFile(f) {
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 $('goBtn').addEventListener('click', run);
+
+// ---------- video de ejemplo (poses ya extraídas: carga instantánea) ----------
+$('demoBtn').addEventListener('click', async () => {
+  const btn = $('demoBtn'); btn.disabled = true; btn.textContent = 'Cargando ejemplo…';
+  try {
+    const pose = await (await fetch('sample/sentadilla.pose.json')).json();
+    if (state.url?.startsWith('blob:')) URL.revokeObjectURL(state.url);
+    state.url = new URL('sample/sentadilla.webm', location.href).href;
+    state.file = { name: 'ejemplo-sentadilla.webm' }; state.demo = true;
+    state.loadCached(pose, { heightM: 1.75 });
+  } catch (e) { alert('No se pudo cargar el ejemplo: ' + e.message); }
+  btn.disabled = false; btn.textContent = 'Ver ejemplo: sentadilla';
+});
 $('newBtn').addEventListener('click', () => location.reload());
 $('cancelBtn').addEventListener('click', () => state.abort?.abort());
 
@@ -229,6 +242,7 @@ function renderAll() {
     ${res.reps.map((r) => `<tr><td>${r.n}</td><td>${Math.round(r.score)}</td><td>${fmt(r.duration)}</td><td>${fmt(r.phase1)}</td><td>${fmt(r.pause)}</td><td>${fmt(r.phase2)}</td><td>${fmt(r.rom, 0)}</td><td>${fmt(r.mcv)}</td><td>${fmt(r.pv)}</td><td>${r.n === state.refRep ? '—' : fmt(r.ghostDev, 1) + '%'}</td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">Sin repeticiones.</p>';
   $('scaleNote').textContent = `${res.viewNote ? res.viewNote + ' ' : ''}Vista ${res.view}, lado ${res.side === 'L' ? 'izquierdo' : 'derecho'}. Persona detectada en ${(res.detected * 100).toFixed(0)}% de los cuadros. Velocidades estimadas a partir de la longitud de ${res.scale.basis} y una estatura de ${Math.round(res.heightM * 100)} cm: úsalas para comparar reps entre sí, no como medición de laboratorio.`;
+  if (state.demo) $('scaleNote').insertAdjacentHTML('beforeend', '<div class="credit">Video de ejemplo: «Kettlebell Goblet Squat», Taco fleur, Wikimedia Commons, CC BY-SA 4.0.</div>');
   draw();
 }
 

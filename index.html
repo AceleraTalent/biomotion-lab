@@ -55,6 +55,9 @@
   .feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 40px; }
   .feat div { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
   .feat b { display: block; margin-bottom: 4px; }
+  .go-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  #demoNote { font-size: 13px; }
+  .credit { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
   .tips { margin-top: 18px; font-size: 13px; color: var(--text-secondary); }
 
   /* --- procesando --- */
@@ -171,7 +174,7 @@
     <div class="field"><label for="optModel">Precisión</label>
       <select id="optModel"><option value="lite">Rápida</option><option value="full" selected>Estándar</option><option value="heavy">Máxima (más lenta)</option></select></div>
   </div>
-  <button class="btn primary" id="goBtn" disabled>Analizar video</button>
+  <div class="go-row"><button class="btn primary" id="goBtn" disabled>Analizar video</button><button class="btn" id="demoBtn">Ver ejemplo: sentadilla</button><span class="muted" id="demoNote">¿Sin video a mano? Abre un análisis ya hecho al instante.</span></div>
   <p class="tips"><b>Para mejores resultados:</b> cámara fija a la altura de la cadera, cuerpo completo en cuadro, vista lateral para ángulos de rodilla, cadera y espalda, o vista frontal para valgo y simetría.</p>
   <div class="feat">
     <div><b>Ángulos articulares</b><span class="muted">Rodilla, cadera, codo, hombro e inclinación del tronco en cada cuadro.</span></div>

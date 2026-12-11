@@ -33,3 +33,9 @@ Ejercicios: sentadilla, peso muerto, flexión de brazos, curl de bíceps, press 
 - La velocidad (m/s) se estima a partir de la estatura indicada: sirve para comparar reps entre sí, no como medición de laboratorio.
 - Los ángulos 3D en vista frontal u oblicua son aproximados. Para ángulos precisos de rodilla, cadera y tronco conviene grabar de lado.
 - Validado con videos reales de sentadilla (frontal y oblicua), peso muerto y press militar. Flexiones, curl y zancada todavía no se han probado con un video adecuado.
+
+## Demo en línea
+
+https://aceleratalent.github.io/biomotion-lab/ — botón **«Ver ejemplo: sentadilla»** para ver un análisis ya hecho sin subir nada.
+
+Video de ejemplo (`sample/sentadilla.webm`): «Kettlebell Goblet Squat», de Taco fleur, Wikimedia Commons, licencia CC BY-SA 4.0. Las poses de ese video vienen precalculadas en `sample/sentadilla.pose.json` para que la carga sea instantánea.
