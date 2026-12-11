@@ -4,3 +4,4 @@ node_modules/
 *.webm
 .DS_Store
 !sample/*.pose.json
+!sample/*.webm
