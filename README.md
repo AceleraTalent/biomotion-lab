@@ -18,7 +18,9 @@ Sube un clip, elige ejercicio (o "Detectar automáticamente") y pulsa **Analizar
 - **Gráficos**: línea de tiempo de ángulos (clic para ir a ese instante), comparación de reps por fase, velocidad y duración por rep, y tabla de datos.
 - **Exportar**: video anotado (MP4/WebM), CSV cuadro a cuadro y reporte JSON.
 
-Ejercicios: sentadilla, peso muerto, flexión de brazos, curl de bíceps, press militar y zancada.
+Ejercicios: sentadilla, peso muerto, flexión de brazos, curl de bíceps, press militar, zancada y dominadas.
+
+**Dominadas**: las reps se miden con la distancia hombro‑barra (muñecas) en longitudes de tronco, cuadro a cuadro, así que aguanta una cámara en mano que se mueve o hace zoom. Checks: barbilla sobre la barra, extensión abajo, tirón parejo entre brazos, impulso de piernas y control de la bajada. Se ignora lo que pasa al subirse o soltarse de la barra.
 
 ## Estructura
 | Archivo | Rol |

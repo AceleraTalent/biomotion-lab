@@ -230,9 +230,9 @@ function computeSeries(clean, side, view) {
   const { pts, n } = clean;
   const S = sideIdx(side);
   const O = sideIdx(side === 'L' ? 'R' : 'L');
-  const keys = ['knee', 'hip', 'elbow', 'shoulder', 'ankle', 'trunk', 'shin', 'bodyLine', 'kneeL', 'kneeR', 'hipL', 'hipR', 'elbowL', 'elbowR', 'valgus', 'hipShift', 'knee2d', 'hipKnee'];
+  const keys = ['knee', 'hip', 'elbow', 'shoulder', 'ankle', 'trunk', 'shin', 'bodyLine', 'kneeL', 'kneeR', 'hipL', 'hipR', 'elbowL', 'elbowR', 'valgus', 'hipShift', 'knee2d', 'hipKnee', 'elbow2dL', 'elbow2dR'];
   const out = Object.fromEntries(keys.map((k) => [k, new Array(n)]));
-  const track = { hipY: [], hipX: [], wrY: [], wrX: [], shY: [], footX: [], heelY: [], wrLY: [], wrRY: [], wrLX: [], wrRX: [] };
+  const track = { hipY: [], hipX: [], wrY: [], wrX: [], shY: [], footX: [], heelY: [], wrLY: [], wrRY: [], wrLX: [], wrRX: [], torso: [], pullRaw: [], noseBar: [], pull: [] };
   const FR = view !== 'lateral';
   const use3D = FR && clean.pts3;
   for (let i = 0; i < n; i++) {
@@ -278,10 +278,24 @@ function computeSeries(clean, side, view) {
     track.wrY.push(wrT.y); track.wrX.push(wrT.x);
     track.wrLY.push(p[L.lWr].y); track.wrRY.push(p[L.rWr].y); track.wrLX.push(p[L.lWr].x); track.wrRX.push(p[L.rWr].x);
     track.shY.push(shM.y);
+    // dominadas: hombro bajo la barra en troncos (+ = colgado); NaN si las manos no están arriba
+    const torsoPx = dist(mid(p[L.lSh], p[L.rSh]), mid(p[L.lHip], p[L.rHip]));
+    const wrM = mid(p[L.lWr], p[L.rWr]);
+    track.torso.push(torsoPx);
+    track.pullRaw.push(torsoPx > 0 && wrM.y < shM.y ? (shM.y - wrM.y) : NaN);
+    track.noseBar.push(p[L.nose].y - wrM.y);
+    out.elbow2dL[i] = angle3(p[L.lSh], p[L.lEl], p[L.lWr]); out.elbow2dR[i] = angle3(p[L.rSh], p[L.rEl], p[L.rWr]);
     track.footX.push(FR ? anM.x : (p[S.an].x + p[S.foot].x) / 2);
     track.heelY.push(FR ? (p[L.lHeel].y + p[L.rHeel].y) / 2 : p[S.heel].y);
   }
   void O;
+  // tronco suavizado (~0.5 s) para normalizar sin meter ruido; colgado = manos sobre los hombros
+  const torsoS = gaussianSmooth(track.torso, Math.max(1, clean.fps * 0.5));
+  track.torsoS = torsoS;
+  const pullN = track.pullRaw.map((v, i) => v / torsoS[i]);
+  const rest = percentile(pullN, 0.9);
+  track.hanging = pullN.map(Number.isFinite);
+  track.pull = pullN.map((v) => (Number.isFinite(v) ? v : rest));
   return { series: out, track };
 }
 
@@ -297,6 +311,9 @@ export const EXERCISES = {
   curl: { name: 'Curl de bíceps', signal: 'elbow', rep: ['wr', 1], minRange: 0.12, phases: ['Flexión', 'Extensión'], concentric: 0, trackPoint: 'wr', chart: ['elbow', 'shoulder', 'trunk'], joints: ['el', 'sh'] },
   press: { name: 'Press militar', signal: 'elbow', rep: ['wr', 1], minRange: 0.15, phases: ['Empuje', 'Bajada'], concentric: 0, trackPoint: 'wr', chart: ['elbow', 'shoulder', 'trunk'], joints: ['el', 'sh'] },
   lunge: { name: 'Zancada', signal: 'knee', rep: ['hip', -1], minRange: 0.12, phases: ['Bajada', 'Subida'], concentric: 1, trackPoint: 'hip', chart: ['knee', 'hip', 'trunk'], joints: ['kn', 'hip'] },
+  // dominadas: la señal es la distancia hombro‑muñeca (barra) medida en troncos, cuadro a cuadro,
+  // así funciona aunque la cámara se mueva o haga zoom
+  pullup: { name: 'Dominadas', signal: 'elbow', rep: ['pull', 1], minRange: 0.25, phases: ['Subida', 'Bajada'], concentric: 0, trackPoint: 'pull', chart: ['elbow', 'shoulder', 'knee'], joints: ['el', 'sh'] },
 };
 
 export const SERIES_LABELS = {
@@ -320,6 +337,8 @@ export function autoDetectExercise(clean) {
   for (let i = 0; i < n; i++) { const p = pts[i]; if (Math.min(p[L.lWr].y, p[L.rWr].y) < p[L.nose].y) overhead++; }
   const scores = { hipR, shR, wrRel, overhead: overhead / n, trunk: median(series.trunk) };
   let ex = 'squat';
+  const hang = track.hanging.filter(Boolean).length / n;
+  if (hang > 0.5 && rng(track.pull.map((v) => v * ref)) > 0.25 && scores.overhead > 0.5) return 'pullup';
   if (view === 'lateral' && scores.trunk > 55 && shR > 0.08) ex = 'pushup';
   else if (hipR > 0.15 || shR > 0.2) ex = shR > hipR * 1.6 ? 'deadlift' : 'squat';
   else if (wrRel > 0.15) ex = scores.overhead > 0.15 ? 'press' : 'curl';
@@ -327,7 +346,9 @@ export function autoDetectExercise(clean) {
 }
 
 // ---------- 5. detección de repeticiones ----------
-export function detectReps(sig, t, minRom, openEnd = false) {
+// nearestPeak: la rep empieza y termina en el pico más cercano al valle, no en el máximo del tramo
+// (dominadas: el rato que se cuelga antes de la primera rep no cuenta como subida)
+export function detectReps(sig, t, minRom, openEnd = false, nearestPeak = false) {
   const n = sig.length;
   const lo = percentile(sig, 0.03), hi = percentile(sig, 0.97);
   const R = hi - lo;
@@ -364,8 +385,18 @@ export function detectReps(sig, t, minRom, openEnd = false) {
     for (let i = a; i < v; i++) if (sig[i] > sig[iA]) iA = i;
     iB = Math.min(v + 1, n - 1); for (let i = v + 1; i <= b; i++) if (sig[i] > sig[iB]) iB = i;
     // inicio: último punto de la meseta superior previa; fin: primer punto de la meseta posterior
-    let s0 = v; while (s0 > a && sig[s0] < sig[iA] - tol) s0--;
-    let e0 = v; while (e0 < b && sig[e0] < sig[iB] - tol) e0++;
+    let s0 = v, e0 = v;
+    if (nearestPeak) {
+      // sube desde el valle hasta que la señal deja de crecer (con margen para ruido)
+      const climb = (i, step, lim) => { let best = i; while (i !== lim) { i += step; if (sig[i] > sig[best]) best = i; else if (sig[best] - sig[i] > 2 * tol) break; } return best; };
+      iA = climb(v, -1, a); iB = climb(v, 1, b);
+      // recorta las mesetas: la rep empieza/termina al llegar cerca de ese pico (no cuenta el descanso colgado)
+      s0 = v; while (s0 > iA && sig[s0] < sig[iA] - tol) s0--;
+      e0 = v; while (e0 < iB && sig[e0] < sig[iB] - tol) e0++;
+    } else {
+      while (s0 > a && sig[s0] < sig[iA] - tol) s0--;
+      while (e0 < b && sig[e0] < sig[iB] - tol) e0++;
+    }
     const minV = sig[v];
     let b0 = v; while (b0 > s0 && sig[b0 - 1] <= minV + 0.05 * R) b0--;
     let b1 = v; while (b1 < e0 && sig[b1 + 1] <= minV + 0.05 * R) b1++;
@@ -526,6 +557,39 @@ function checksFor(exKey, ctx, r) {
     add(check('cheat', 'Sin balanceo', trR, '°', statusOf(pTr, 15), pTr,
       pTr ? 'Balancea el tronco para subir el peso' : 'Tronco quieto', maxI(S.trunk, r.i0, r.i1)));
     tempoCheck(0.8);
+  } else if (exKey === 'pullup') {
+    const tor = (i) => track.torsoS[i];
+    // altura: barbilla sobre la barra ≈ nariz a la altura de las muñecas o más arriba
+    const iT = minI(track.pull, r.i0, r.i1);
+    const nb = track.noseBar[iT] / tor(iT) * 100; // % de tronco; negativo = nariz sobre las muñecas
+    const pTop = ramp(nb, 0, 35, 25);
+    add(check('top', 'Barbilla sobre la barra', nb, '%', statusOf(pTop, 25), pTop,
+      pTop ? `Le faltó altura: la nariz quedó ${Math.round(nb)}% de tronco por debajo de las manos` : 'Llega con la barbilla a la barra', iT));
+    // extensión abajo (codos casi rectos al colgar)
+    const e2 = (i) => (S.elbow2dL[i] + S.elbow2dR[i]) / 2;
+    const ends = r.partial ? [r.i0] : [r.i0, r.i1];
+    const iE = ends.reduce((b, i) => (e2(i) > e2(b) ? i : b), ends[0]);
+    const pB = ramp(-e2(iE), -155, -125, 20);
+    add(check('bottom', 'Extensión abajo', e2(iE), '°', statusOf(pB, 20), pB,
+      pB ? `No baja del todo: el codo queda en ${Math.round(e2(iE))}° (medias reps)` : 'Baja hasta brazos extendidos', iE));
+    // simetría: diferencia entre codos durante la subida (vista frontal o trasera)
+    if (view !== 'lateral') {
+      // percentil 80 de la diferencia: ignora cuadros sueltos con un brazo mal detectado
+      const diffs = [];
+      for (let i = r.i0; i <= r.iBot0; i++) diffs.push(Math.abs(S.elbow2dL[i] - S.elbow2dR[i]));
+      const dmax = percentile(diffs, 0.8);
+      const iD = r.i0 + diffs.reduce((b, d, k) => (Math.abs(d - dmax) < Math.abs(diffs[b] - dmax) ? k : b), 0);
+      const pS = ramp(dmax, 20, 45, 15);
+      add(check('sym', 'Tirón parejo', dmax, '°', statusOf(pS, 15), pS,
+        pS ? `Un brazo tira más que el otro (${Math.round(dmax)}° de diferencia entre codos)` : 'Ambos brazos tiran parejo', iD));
+    }
+    // balanceo/kipping: las rodillas se doblan o patean durante la rep
+    const kn = seg(S.knee2d, r.i0, r.i1);
+    const kR = Math.max(...kn) - Math.min(...kn);
+    const pK = ramp(kR, 25, 60, 15);
+    add(check('kip', 'Sin impulso de piernas', kR, '°', statusOf(pK, 15), pK,
+      pK ? `Las piernas patean o se recogen (${Math.round(kR)}°): usa solo la espalda y los brazos` : 'Piernas quietas', minI(S.knee2d, r.i0, r.i1)));
+    tempoCheck(0.7);
   } else if (exKey === 'press') {
     const iK = maxI(S.elbow, r.i0, r.i1);
     const lock = S.elbow[iK];
@@ -551,6 +615,7 @@ export function analyze(poseData, opts = {}) {
   const heightM = opts.heightM || 1.75;
   const scale = estimateScale(clean, side, heightM);
   const { series, track } = computeSeries(clean, side, view);
+  const ctx0 = { legPx: scale.refPx };
   const dt = 1 / clean.fps;
   // vista no lateral: seguir la muñeca que más se mueve (curl/press a una mano)
   if (view !== 'lateral') {
@@ -560,10 +625,19 @@ export function analyze(poseData, opts = {}) {
       track.wrY = l > r ? track.wrLY : track.wrRY; track.wrX = l > r ? track.wrLX : track.wrRX;
     }
   }
-  const tpOf = (k) => (k === 'hip' ? track.hipY : k === 'wr' ? track.wrY : track.shY);
-  const sig = tpOf(ex.rep[0]).map((y) => ex.rep[1] * y / scale.refPx);
+  // dominadas: la cámara suele moverse, así que se mide en troncos y se pasa a metros con la estatura
+  // (track.pull ya está en troncos: su "metro por unidad" es la longitud del tronco)
+  if (exKey === 'pullup') { scale.refPx = median(track.torso); scale.mPerPx = heightM * 0.288; scale.basis = 'tronco (por cuadro)'; ctx0.legPx = scale.refPx; }
+  const tpOf = (k) => (k === 'hip' ? track.hipY : k === 'wr' ? track.wrY : k === 'pull' ? track.pull : track.shY);
+  const sigRef = ex.rep[0] === 'pull' ? 1 : scale.refPx;
+  const sig = tpOf(ex.rep[0]).map((y) => ex.rep[1] * y / sigRef);
   const sigS = gaussianSmooth(sig, Math.max(1, clean.fps * 0.06));
-  const { reps: raw, range } = detectReps(sigS, clean.t, ex.minRange, ex.concentric === 0);
+  let { reps: raw, range } = detectReps(sigS, clean.t, ex.minRange, ex.concentric === 0, exKey === 'pullup');
+  if (exKey === 'pullup') {
+    // descarta lo que pasa al subirse o soltarse de la barra (manos fuera de la barra cerca de la rep)
+    const pad = Math.round(clean.fps * 0.2);
+    raw = raw.filter((r) => { for (let i = Math.max(0, r.i0 - pad); i <= Math.min(clean.n - 1, r.i1 + pad); i++) if (!track.hanging[i]) return false; return true; });
+  }
   let viewNote = null;
   if (view === 'frontal' && !(opts.view && opts.view !== 'auto') && raw.length && ['squat', 'lunge', 'deadlift'].includes(exKey)) {
     const ratio = median(raw.map((r) => Math.abs(track.hipX[r.iBot] - track.hipX[r.i0]) / Math.max(1, Math.abs(track.hipY[r.iBot] - track.hipY[r.i0]))));
@@ -572,7 +646,7 @@ export function analyze(poseData, opts = {}) {
 
   const tp = tpOf(ex.trackPoint);
   const vel = derivative(gaussianSmooth(tp, Math.max(1, clean.fps * 0.05)), dt).map((v) => -v * scale.mPerPx); // + = hacia arriba (m/s)
-  const ctx = { series, track, view, legPx: scale.refPx, t: clean.t };
+  const ctx = { series, track, view, legPx: ctx0.legPx, t: clean.t };
 
   const reps = raw.map((r, k) => {
     const conA = ex.concentric === 1 ? r.iBot1 : r.i0;
@@ -668,6 +742,11 @@ export function ghostPoints(res, t, refN) {
   const C = res.pts[frameAtTime(res, t)];
   const anchor = (Q) => mid(Q[L.lAn], Q[L.rAn]);
   const ex = EXERCISES[res.exercise];
+  if (res.exercise === 'pullup') {
+    const tor = (Q) => dist(mid(Q[L.lSh], Q[L.rSh]), mid(Q[L.lHip], Q[L.rHip])) || 1;
+    const aP = mid(P[L.lWr], P[L.rWr]), aC = mid(C[L.lWr], C[L.rWr]), k = tor(C) / tor(P);
+    return P.map((p) => ({ x: (p.x - aP.x) * k + aC.x, y: (p.y - aP.y) * k + aC.y }));
+  }
   const useHands = ex.trackPoint === 'wr' && res.exercise !== 'deadlift';
   const aP = useHands ? mid(P[L.lHip], P[L.rHip]) : anchor(P);
   const aC = useHands ? mid(C[L.lHip], C[L.rHip]) : anchor(C);
