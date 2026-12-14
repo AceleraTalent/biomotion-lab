@@ -18,9 +18,17 @@ Sube un clip, elige ejercicio (o "Detectar automáticamente") y pulsa **Analizar
 - **Gráficos**: línea de tiempo de ángulos (clic para ir a ese instante), comparación de reps por fase, velocidad y duración por rep, y tabla de datos.
 - **Exportar**: video anotado (MP4/WebM), CSV cuadro a cuadro y reporte JSON.
 
-Ejercicios: sentadilla, peso muerto, flexión de brazos, curl de bíceps, press militar, zancada y dominadas.
+Ejercicios: sentadilla, peso muerto, flexión de brazos, curl de bíceps, press militar y zancada, más los básicos de calistenia:
 
-**Dominadas**: las reps se miden con la distancia hombro‑barra (muñecas) en longitudes de tronco, cuadro a cuadro, así que aguanta una cámara en mano que se mueve o hace zoom. Checks: barbilla sobre la barra, extensión abajo, tirón parejo entre brazos, impulso de piernas y control de la bajada. Se ignora lo que pasa al subirse o soltarse de la barra.
+| Calistenia | Cómo cuenta las reps | Qué revisa |
+|---|---|---|
+| Dominadas (también a una mano) | Distancia hombro‑barra en troncos | Barbilla sobre la barra, extensión abajo, tirón parejo, impulso de piernas, bajada |
+| Muscle up | De colgado a hombros sobre la barra (las manos deben seguir en la barra) | Altura sobre la barra, bloqueo arriba, transición pareja, impulso, bajada (o si se soltó arriba) |
+| Fondos en paralelas | Hombros respecto a las manos | Profundidad (codo ≤ 90° de lado; hombro a la altura del codo de frente), bloqueo, inclinación o simetría, bajada |
+| Elevación de piernas colgado | Tobillos respecto a la cadera | Piernas a 90°, balanceo, rodillas rectas (de lado), bajada |
+| Remo australiano | Distancia pecho‑barra | Pecho a la barra, cuerpo recto, brazos extendidos, bajada |
+
+En calistenia todo se mide en longitudes de tronco, cuadro a cuadro, así que aguanta una cámara en mano que se mueve o hace zoom. Se ignora lo que pasa al subirse o soltarse de la barra.
 
 ## Estructura
 | Archivo | Rol |
@@ -34,7 +42,7 @@ Ejercicios: sentadilla, peso muerto, flexión de brazos, curl de bíceps, press 
 ## Limitaciones conocidas
 - La velocidad (m/s) se estima a partir de la estatura indicada: sirve para comparar reps entre sí, no como medición de laboratorio.
 - Los ángulos 3D en vista frontal u oblicua son aproximados. Para ángulos precisos de rodilla, cadera y tronco conviene grabar de lado.
-- Validado con videos reales de sentadilla (frontal y oblicua), peso muerto y press militar. Flexiones, curl y zancada todavía no se han probado con un video adecuado.
+- Validado con videos reales de sentadilla (frontal y oblicua), peso muerto, press militar, dominadas (con cámara en mano), dominada a una mano y elevaciones de piernas colgado. Muscle up, fondos y remo australiano están validados solo con movimiento sintético: falta probarlos con video real. Flexiones, curl y zancada tampoco se han probado con un video adecuado.
 
 ## Demo en línea
 

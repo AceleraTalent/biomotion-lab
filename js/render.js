@@ -71,7 +71,7 @@ export function drawOverlay(ctx, res, t, opts, cw, ch) {
 
   // trayectoria del punto seguido durante la rep actual
   if (opts.trail) {
-    const key = ex.trackPoint === 'hip' ? 'hip' : ex.trackPoint === 'wr' ? 'wr' : 'sh';
+    const key = ex.trail || (ex.trackPoint === 'hip' ? 'hip' : ex.trackPoint === 'wr' ? 'wr' : 'sh');
     const from = rep ? rep.i0 : Math.max(0, fi - Math.round(res.fps * 2));
     ctx.save(); ctx.lineWidth = 3 * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath();

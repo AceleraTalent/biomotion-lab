@@ -64,6 +64,12 @@ export function gaussianSmooth(arr, sigma) {
   return out;
 }
 
+// mediana móvil: elimina saltos de pocos cuadros (detecciones erróneas) sin redondear los extremos reales
+export function medianFilter(arr, half) {
+  if (half < 1) return arr.slice();
+  return arr.map((_, i) => median(arr.slice(Math.max(0, i - half), i + half + 1)));
+}
+
 function derivative(arr, dt) {
   const n = arr.length, out = new Array(n).fill(0);
   for (let i = 0; i < n; i++) {
@@ -100,6 +106,7 @@ function inclination(a, b) {
 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const hipT0 = (p) => mid(p[L.lHip], p[L.rHip]);
 
 // ---------- 0. selección de la persona que hace el ejercicio ----------
 // Con varias personas en cuadro, enlaza detecciones entre cuadros por cercanía y elige la pista
@@ -232,7 +239,7 @@ function computeSeries(clean, side, view) {
   const O = sideIdx(side === 'L' ? 'R' : 'L');
   const keys = ['knee', 'hip', 'elbow', 'shoulder', 'ankle', 'trunk', 'shin', 'bodyLine', 'kneeL', 'kneeR', 'hipL', 'hipR', 'elbowL', 'elbowR', 'valgus', 'hipShift', 'knee2d', 'hipKnee', 'elbow2dL', 'elbow2dR'];
   const out = Object.fromEntries(keys.map((k) => [k, new Array(n)]));
-  const track = { hipY: [], hipX: [], wrY: [], wrX: [], shY: [], footX: [], heelY: [], wrLY: [], wrRY: [], wrLX: [], wrRX: [], torso: [], pullRaw: [], noseBar: [], pull: [] };
+  const track = { hipY: [], hipX: [], wrY: [], wrX: [], shY: [], footX: [], heelY: [], wrLY: [], wrRY: [], wrLX: [], wrRX: [], torso: [], pullRaw: [], noseBar: [], pull: [], oneArm: [], muRaw: [], dipRaw: [], legRaw: [], rowRaw: [], shWr: [], wrMY: [] };
   const FR = view !== 'lateral';
   const use3D = FR && clean.pts3;
   for (let i = 0; i < n; i++) {
@@ -278,12 +285,20 @@ function computeSeries(clean, side, view) {
     track.wrY.push(wrT.y); track.wrX.push(wrT.x);
     track.wrLY.push(p[L.lWr].y); track.wrRY.push(p[L.rWr].y); track.wrLX.push(p[L.lWr].x); track.wrRX.push(p[L.rWr].x);
     track.shY.push(shM.y);
-    // dominadas: hombro bajo la barra en troncos (+ = colgado); NaN si las manos no están arriba
+    // barra: muñecas sobre los hombros. Con una sola mano arriba (dominada a una mano) se usa esa muñeca
     const torsoPx = dist(mid(p[L.lSh], p[L.rSh]), mid(p[L.lHip], p[L.rHip]));
     const wrM = mid(p[L.lWr], p[L.rWr]);
+    const upL = p[L.lWr].y < shM.y, upR = p[L.rWr].y < shM.y;
+    const barW = upL && upR ? wrM : upL ? p[L.lWr] : upR ? p[L.rWr] : wrM;
     track.torso.push(torsoPx);
-    track.pullRaw.push(torsoPx > 0 && wrM.y < shM.y ? (shM.y - wrM.y) : NaN);
-    track.noseBar.push(p[L.nose].y - wrM.y);
+    track.oneArm.push(upL !== upR);
+    track.pullRaw.push(torsoPx > 0 && (upL || upR) ? (shM.y - barW.y) : NaN);
+    track.noseBar.push(p[L.nose].y - barW.y);
+    track.muRaw.push(shM.y - wrM.y);                       // muscle up: + colgado, − hombros sobre la barra
+    track.dipRaw.push(wrM.y - shM.y);                      // fondos: + brazos extendidos arriba
+    track.legRaw.push(mid(p[L.lAn], p[L.rAn]).y - hipT0(p).y); // piernas: + colgando, ~0 a la altura de la cadera
+    track.rowRaw.push(dist(shM, wrM));                     // remo: distancia pecho‑barra
+    track.shWr.push(shM.y - wrM.y); track.wrMY.push(wrM.y);
     out.elbow2dL[i] = angle3(p[L.lSh], p[L.lEl], p[L.lWr]); out.elbow2dR[i] = angle3(p[L.rSh], p[L.rEl], p[L.rWr]);
     track.footX.push(FR ? anM.x : (p[S.an].x + p[S.foot].x) / 2);
     track.heelY.push(FR ? (p[L.lHeel].y + p[L.rHeel].y) / 2 : p[S.heel].y);
@@ -296,6 +311,8 @@ function computeSeries(clean, side, view) {
   const rest = percentile(pullN, 0.9);
   track.hanging = pullN.map(Number.isFinite);
   track.pull = pullN.map((v) => (Number.isFinite(v) ? v : rest));
+  const norm = (a) => a.map((v, i) => v / torsoS[i]);
+  track.mu = norm(track.muRaw); track.dip = norm(track.dipRaw); track.legr = norm(track.legRaw); track.row = norm(track.rowRaw);
   return { series: out, track };
 }
 
@@ -313,7 +330,12 @@ export const EXERCISES = {
   lunge: { name: 'Zancada', signal: 'knee', rep: ['hip', -1], minRange: 0.12, phases: ['Bajada', 'Subida'], concentric: 1, trackPoint: 'hip', chart: ['knee', 'hip', 'trunk'], joints: ['kn', 'hip'] },
   // dominadas: la señal es la distancia hombro‑muñeca (barra) medida en troncos, cuadro a cuadro,
   // así funciona aunque la cámara se mueva o haga zoom
-  pullup: { name: 'Dominadas', signal: 'elbow', rep: ['pull', 1], minRange: 0.25, phases: ['Subida', 'Bajada'], concentric: 0, trackPoint: 'pull', chart: ['elbow', 'shoulder', 'knee'], joints: ['el', 'sh'] },
+  pullup: { name: 'Dominadas', signal: 'elbow', rep: ['pull', 1], minRange: 0.25, phases: ['Subida', 'Bajada'], concentric: 0, trackPoint: 'pull', chart: ['elbow', 'shoulder', 'knee'], joints: ['el', 'sh'], unit: 'torso', anchor: 'hands' },
+  // calistenia: todas se miden en troncos (cuadro a cuadro) y el fantasma se ancla en las manos
+  muscleup: { name: 'Muscle up', signal: 'elbow', rep: ['mu', 1], minRange: 0.6, phases: ['Subida', 'Bajada'], concentric: 0, trackPoint: 'mu', chart: ['elbow', 'shoulder', 'hip'], joints: ['el', 'sh'], unit: 'torso', anchor: 'hands' },
+  dip: { name: 'Fondos en paralelas', signal: 'elbow', rep: ['dip', 1], minRange: 0.2, phases: ['Bajada', 'Empuje'], concentric: 1, trackPoint: 'dip', chart: ['elbow', 'shoulder', 'trunk'], joints: ['el', 'sh'], unit: 'torso', anchor: 'hands' },
+  legraise: { name: 'Elevación de piernas colgado', signal: 'hip', rep: ['legr', 1], minRange: 0.45, phases: ['Subida', 'Bajada'], concentric: 0, trackPoint: 'legr', trail: 'an', chart: ['hip', 'knee', 'elbow'], joints: ['hip', 'kn'], unit: 'torso', anchor: 'hands' },
+  row: { name: 'Remo australiano', signal: 'elbow', rep: ['row', 1], minRange: 0.25, phases: ['Tirón', 'Bajada'], concentric: 0, trackPoint: 'row', chart: ['elbow', 'bodyLine', 'hip'], joints: ['el', 'hip'], unit: 'torso', anchor: 'hands' },
 };
 
 export const SERIES_LABELS = {
@@ -337,8 +359,20 @@ export function autoDetectExercise(clean) {
   for (let i = 0; i < n; i++) { const p = pts[i]; if (Math.min(p[L.lWr].y, p[L.rWr].y) < p[L.nose].y) overhead++; }
   const scores = { hipR, shR, wrRel, overhead: overhead / n, trunk: median(series.trunk) };
   let ex = 'squat';
+  // calistenia (medidas en troncos, inmunes a una cámara que se mueve)
+  const tr = (a) => percentile(a, 0.95) - percentile(a, 0.05);
   const hang = track.hanging.filter(Boolean).length / n;
-  if (hang > 0.5 && rng(track.pull.map((v) => v * ref)) > 0.25 && scores.overhead > 0.5) return 'pullup';
+  if (hang > 0.35 && scores.trunk < 35) { // colgado de la barra con el cuerpo vertical
+    const muSig = gaussianSmooth(track.mu, Math.max(1, clean.fps * 0.06));
+    if (detectMuscleUps(muSig, clean.t, clean.fps, track).reps.length) return 'muscleup';
+    if (tr(track.pull.map((v, i) => (track.hanging[i] ? v : NaN))) > 0.25 && scores.overhead > 0.35) return 'pullup';
+    if (tr(track.legr) > 0.45) return 'legraise';
+  }
+  const tor = median(track.torso);
+  const below = track.shWr.filter((v) => v < 0).length / n; // muñecas bajo los hombros
+  const shMove = tr(track.shY) / tor, wrMove = Math.min(tr(track.wrLY), tr(track.wrRY)) / tor;
+  if (below > 0.6 && scores.trunk < 40 && tr(track.dip) > 0.2 && shMove > 0.25 && wrMove < shMove * 0.5) return 'dip';
+  if (view === 'lateral' && scores.trunk > 35 && below < 0.4 && tr(track.row) > 0.25) return 'row';
   if (view === 'lateral' && scores.trunk > 55 && shR > 0.08) ex = 'pushup';
   else if (hipR > 0.15 || shR > 0.2) ex = shR > hipR * 1.6 ? 'deadlift' : 'squat';
   else if (wrRel > 0.15) ex = scores.overhead > 0.15 ? 'press' : 'curl';
@@ -414,6 +448,42 @@ export function detectReps(sig, t, minRom, openEnd = false, nearestPeak = false)
   return { reps, range: R };
 }
 
+// muscle up: colgado (señal alta) → hombros por encima de la barra (señal negativa).
+// Solo cuenta si de verdad pasa sobre la barra; si se suelta arriba en vez de bajar, la rep queda sin bajada.
+export function detectMuscleUps(sig, t, fps, track) {
+  const n = sig.length, R = percentile(sig, 0.97) - percentile(sig, 0.03);
+  const HANG = 0.35, TOP = -0.25, reps = []; // arriba = hombros al menos ¼ de tronco sobre las manos
+  let lastHang = -1, i = 0;
+  while (i < n) {
+    if (sig[i] > HANG) { lastHang = i; i++; continue; }
+    if (sig[i] < TOP && lastHang >= 0) {
+      // tramo arriba de la barra
+      let j = i; while (j < n - 1 && sig[j + 1] < TOP) j++;
+      let v = i; for (let k = i; k <= j; k++) if (sig[k] < sig[v]) v = k;
+      // las manos siguen en la barra (si bajan mucho, se soltó: no es un muscle up)
+      if (Math.abs(track.wrMY[v] - track.wrMY[lastHang]) / track.torsoS[v] > 0.45) { lastHang = -1; i = j + 1; continue; }
+      // inicio: pico más cercano antes (desde el último cuelgue)
+      let s0 = lastHang; for (let k = lastHang; k < i; k++) if (sig[k] >= sig[s0]) s0 = k;
+      const tol = 0.07 * R;
+      let b0 = v; while (b0 > i && sig[b0 - 1] <= sig[v] + 0.12 * R) b0--;
+      let b1 = v; while (b1 < j && sig[b1 + 1] <= sig[v] + 0.12 * R) b1++;
+      // regreso: vuelve a colgar antes del siguiente intento
+      let e = j + 1; while (e < n && sig[e] <= HANG) { if (sig[e] < TOP) break; e++; }
+      if (e < n && sig[e] > HANG) {
+        let e1 = e; while (e1 < n - 1 && sig[e1 + 1] > sig[e1] + tol * 0.1) e1++;
+        reps.push({ i0: s0, iBot0: b0, iBot1: b1, iBot: v, i1: e1, t0: t[s0], t1: t[e1], tBot0: t[b0], tBot1: t[b1] });
+        i = e1; lastHang = e1; continue;
+      }
+      // se soltó desde arriba: el apoyo dura como mucho 2 s más
+      const end = Math.min(b1, n - 1, b0 + Math.round(fps * 2));
+      reps.push({ i0: s0, iBot0: b0, iBot1: end, iBot: v, i1: end, t0: t[s0], t1: t[end], tBot0: t[b0], tBot1: t[end], partial: true });
+      lastHang = -1; i = j + 1; continue;
+    }
+    i++;
+  }
+  return { reps, range: R };
+}
+
 // ---------- 6. checks por ejercicio ----------
 function seg(arr, a, b) { return arr.slice(a, b + 1); }
 function argExt(arr, a, b, fn) { let best = a; for (let i = a; i <= b; i++) if (fn(arr[i], arr[best])) best = i; return best; }
@@ -429,6 +499,13 @@ function ramp(v, ok, bad, max) {
   return Math.round(clamp(u, 0, 1) * max);
 }
 const statusOf = (pen, max) => (pen === 0 ? 'ok' : pen < max * 0.5 ? 'warn' : 'bad');
+
+// valor máximo de una serie cerca de los extremos de la rep (±0.3 s): el bloqueo suele quedar justo fuera del límite
+function endMax(arr, r, fps, n) {
+  const w = Math.round(fps * 0.3), idx = [];
+  for (const c of r.partial ? [r.i0] : [r.i0, r.i1]) for (let i = Math.max(0, c - w); i <= Math.min(n - 1, c + w); i++) idx.push(i);
+  return idx.reduce((b, i) => (arr[i] > arr[b] ? i : b), idx[0]);
+}
 
 function checksFor(exKey, ctx, r) {
   const { series: S, track, view, legPx } = ctx;
@@ -567,13 +644,14 @@ function checksFor(exKey, ctx, r) {
       pTop ? `Le faltó altura: la nariz quedó ${Math.round(nb)}% de tronco por debajo de las manos` : 'Llega con la barbilla a la barra', iT));
     // extensión abajo (codos casi rectos al colgar)
     const e2 = (i) => (S.elbow2dL[i] + S.elbow2dR[i]) / 2;
-    const ends = r.partial ? [r.i0] : [r.i0, r.i1];
-    const iE = ends.reduce((b, i) => (e2(i) > e2(b) ? i : b), ends[0]);
+    const e2s = ctx.t.map((_, i) => e2(i));
+    const iE = endMax(e2s, r, ctx.fps, ctx.t.length);
     const pB = ramp(-e2(iE), -155, -125, 20);
     add(check('bottom', 'Extensión abajo', e2(iE), '°', statusOf(pB, 20), pB,
       pB ? `No baja del todo: el codo queda en ${Math.round(e2(iE))}° (medias reps)` : 'Baja hasta brazos extendidos', iE));
-    // simetría: diferencia entre codos durante la subida (vista frontal o trasera)
-    if (view !== 'lateral') {
+    // simetría: diferencia entre codos durante la subida (vista frontal o trasera); no aplica a una mano
+    const oneArm = seg(track.oneArm, r.i0, r.i1).filter(Boolean).length > 0.5 * (r.i1 - r.i0 + 1);
+    if (view !== 'lateral' && !oneArm) {
       // percentil 80 de la diferencia: ignora cuadros sueltos con un brazo mal detectado
       const diffs = [];
       for (let i = r.i0; i <= r.iBot0; i++) diffs.push(Math.abs(S.elbow2dL[i] - S.elbow2dR[i]));
@@ -589,6 +667,110 @@ function checksFor(exKey, ctx, r) {
     const pK = ramp(kR, 25, 60, 15);
     add(check('kip', 'Sin impulso de piernas', kR, '°', statusOf(pK, 15), pK,
       pK ? `Las piernas patean o se recogen (${Math.round(kR)}°): usa solo la espalda y los brazos` : 'Piernas quietas', minI(S.knee2d, r.i0, r.i1)));
+    tempoCheck(0.7);
+  } else if (exKey === 'muscleup') {
+    const e2 = (i) => (S.elbow2dL[i] + S.elbow2dR[i]) / 2;
+    const tor = (i) => track.torsoS[i];
+    // altura sobre la barra: cuánto suben los hombros por encima de las manos
+    const h = -track.mu[r.iBot] * 100;
+    const pH = ramp(-h, -35, -5, 20);
+    add(check('over', 'Pasa sobre la barra', h, '%', statusOf(pH, 20), pH,
+      pH ? `Queda bajo sobre la barra (hombros ${Math.round(h)}% de tronco por encima): empuja más arriba` : 'Sube con el pecho bien por encima de la barra', r.iBot));
+    // bloqueo arriba
+    let iK = r.iBot0; for (let i = r.iBot0; i <= r.iBot1; i++) if (e2(i) > e2(iK)) iK = i;
+    const pK = ramp(-e2(iK), -160, -130, 20);
+    add(check('lockout', 'Bloqueo arriba', e2(iK), '°', statusOf(pK, 20), pK,
+      pK ? `No extiende los brazos arriba (codo en ${Math.round(e2(iK))}°)` : 'Brazos bloqueados arriba', iK));
+    // transición pareja: un hombro sube antes (chicken wing)
+    if (view !== 'lateral') {
+      const tilt = [];
+      for (let i = r.i0; i <= r.iBot0; i++) tilt.push(Math.abs(ctx.pts[i][L.lSh].y - ctx.pts[i][L.rSh].y) / tor(i) * 100);
+      const tl = percentile(tilt, 0.85);
+      const pS = ramp(tl, 18, 40, 15);
+      add(check('sym', 'Transición pareja', tl, '%', statusOf(pS, 15), pS,
+        pS ? 'Un brazo pasa antes que el otro: busca que los dos codos giren a la vez' : 'Los dos brazos pasan a la vez', r.i0 + tilt.indexOf(Math.max(...tilt))));
+    }
+    // impulso de piernas (normal en muscle up con kip, pero estricto es mejor)
+    const kn = seg(S.knee2d, r.i0, r.iBot0);
+    const kR = Math.max(...kn) - Math.min(...kn);
+    const pKip = ramp(kR, 35, 80, 10);
+    add(check('kip', 'Impulso controlado', kR, '°', statusOf(pKip, 10), pKip,
+      pKip ? `Mucho impulso de piernas (${Math.round(kR)}°): intenta un tirón más estricto` : 'Poco impulso de piernas', minI(S.knee2d, r.i0, r.iBot0)));
+    if (r.partial) add(check('down', 'Bajada', 0, '', 'warn', 0, 'Se soltó desde arriba: sin bajada controlada', r.i1));
+    else tempoCheck(0.8);
+  } else if (exKey === 'dip') {
+    // profundidad: hombro a la altura del codo (≈ codo a 90°)
+    const iB = minI(track.dip, r.i0, r.i1);
+    if (view === 'lateral') {
+      // de lado el ángulo del codo 2D es fiable: objetivo ≤ 90°
+      const iM = minI(S.elbow, r.i0, r.i1), eMin = S.elbow[iM];
+      const pD = ramp(eMin, 95, 125, 25);
+      add(check('depth', 'Profundidad', eMin, '°', statusOf(pD, 25), pD,
+        pD ? `Bajada corta: el codo llegó a ${Math.round(eMin)}° (objetivo ≤ 90°)` : `Buena profundidad (${Math.round(eMin)}°)`, iM));
+    } else {
+      // de frente: el hombro debe bajar hasta la altura del codo
+      const shEl = (i) => ((ctx.pts[i][L.lEl].y + ctx.pts[i][L.rEl].y) / 2 - (ctx.pts[i][L.lSh].y + ctx.pts[i][L.rSh].y) / 2) / track.torsoS[i] * 100;
+      const d = shEl(iB);
+      const pD = ramp(d, 8, 30, 25);
+      add(check('depth', 'Profundidad', d, '%', statusOf(pD, 25), pD,
+        pD ? `Bajada corta: el hombro quedó ${Math.round(d)}% de tronco sobre el codo (baja hasta tenerlos a la par)` : 'Buena profundidad: hombro a la altura del codo', iB));
+    }
+    const e2 = (i) => (S.elbow2dL[i] + S.elbow2dR[i]) / 2;
+    const e2s = ctx.t.map((_, i) => e2(i));
+    const iE = endMax(e2s, r, ctx.fps, ctx.t.length);
+    const pK = ramp(-e2(iE), -160, -135, 20);
+    add(check('lockout', 'Extensión arriba', e2(iE), '°', statusOf(pK, 20), pK,
+      pK ? `No bloquea los codos arriba (${Math.round(e2(iE))}°)` : 'Bloqueo completo arriba', iE));
+    if (view === 'lateral') {
+      const lean = S.trunk[iB];
+      const pL = ramp(lean, 40, 60, 10);
+      add(check('lean', 'Inclinación del tronco', lean, '°', statusOf(pL, 10), pL,
+        pL ? `Mucha inclinación al bajar (${Math.round(lean)}°): carga de más el hombro` : 'Inclinación controlada', iB));
+    } else {
+      const diffs = []; for (let i = r.i0; i <= r.i1; i++) diffs.push(Math.abs(S.elbow2dL[i] - S.elbow2dR[i]));
+      const dm = percentile(diffs, 0.8);
+      const pS = ramp(dm, 20, 45, 15);
+      add(check('sym', 'Empuje parejo', dm, '°', statusOf(pS, 15), pS,
+        pS ? `Un brazo trabaja más que el otro (${Math.round(dm)}° de diferencia)` : 'Ambos brazos empujan parejo', r.iBot));
+    }
+    tempoCheck(0.8);
+  } else if (exKey === 'legraise') {
+    // altura: tobillos respecto a la cadera (0 % = a la altura de la cadera = piernas a 90°)
+    const iT = minI(track.legr, r.i0, r.i1);
+    const hgt = track.legr[iT] * 100;
+    const pH = ramp(hgt, 10, 60, 25);
+    add(check('height', 'Altura de piernas', hgt, '%', statusOf(pH, 25), pH,
+      pH ? `Las piernas no llegan a 90°: tobillos ${Math.round(hgt)}% de tronco bajo la cadera` : 'Piernas a 90° o más', iT));
+    // balanceo: el cuerpo se mueve adelante/atrás bajo la barra
+    const sw = []; for (let i = r.i0; i <= r.i1; i++) sw.push((track.hipX[i] - (track.wrLX[i] + track.wrRX[i]) / 2) / track.torsoS[i]);
+    const swing = (Math.max(...sw) - Math.min(...sw)) * 100;
+    const pSw = ramp(swing, 25, 60, 20);
+    add(check('swing', 'Sin balanceo', swing, '%', statusOf(pSw, 20), pSw,
+      pSw ? `El cuerpo se balancea (${Math.round(swing)}% de tronco): sube con el abdomen, no con impulso` : 'Cuerpo quieto bajo la barra', maxI(track.hipX, r.i0, r.i1)));
+    if (view === 'lateral') {
+      const kMin = Math.min(...seg(S.knee2d, r.iBot0, r.iBot1));
+      const pKn = ramp(-kMin, -150, -110, 10);
+      add(check('knees', 'Piernas rectas', kMin, '°', statusOf(pKn, 10), pKn,
+        pKn ? `Dobla las rodillas (${Math.round(kMin)}°): más fácil, pero menos trabajo de abdomen` : 'Piernas rectas', r.iBot));
+    }
+    tempoCheck(0.8);
+  } else if (exKey === 'row') {
+    const iT = minI(track.row, r.i0, r.i1);
+    const top = track.row[iT] * 100;
+    const pT = ramp(top, 35, 65, 25);
+    add(check('top', 'Pecho a la barra', top, '%', statusOf(pT, 25), pT,
+      pT ? `No acerca el pecho a la barra (queda a ${Math.round(top)}% de tronco)` : 'Lleva el pecho a la barra', iT));
+    const iL = minI(S.bodyLine, r.i0, r.i1);
+    const dev = 180 - S.bodyLine[iL];
+    const pL = ramp(dev, 15, 35, 20);
+    add(check('line', 'Cuerpo recto', dev, '°', statusOf(pL, 20), pL,
+      pL ? `La cadera se cae (${Math.round(dev)}° de quiebre): aprieta glúteos y abdomen` : 'Cuerpo recto como tabla', iL));
+    const e2 = (i) => (S.elbow2dL[i] + S.elbow2dR[i]) / 2;
+    const e2s = ctx.t.map((_, i) => e2(i));
+    const iE = endMax(e2s, r, ctx.fps, ctx.t.length);
+    const pK = ramp(-e2(iE), -155, -130, 15);
+    add(check('bottom', 'Brazos extendidos abajo', e2(iE), '°', statusOf(pK, 15), pK,
+      pK ? 'No extiende los brazos abajo' : 'Extiende completo abajo', iE));
     tempoCheck(0.7);
   } else if (exKey === 'press') {
     const iK = maxI(S.elbow, r.i0, r.i1);
@@ -627,16 +809,25 @@ export function analyze(poseData, opts = {}) {
   }
   // dominadas: la cámara suele moverse, así que se mide en troncos y se pasa a metros con la estatura
   // (track.pull ya está en troncos: su "metro por unidad" es la longitud del tronco)
-  if (exKey === 'pullup') { scale.refPx = median(track.torso); scale.mPerPx = heightM * 0.288; scale.basis = 'tronco (por cuadro)'; ctx0.legPx = scale.refPx; }
-  const tpOf = (k) => (k === 'hip' ? track.hipY : k === 'wr' ? track.wrY : k === 'pull' ? track.pull : track.shY);
-  const sigRef = ex.rep[0] === 'pull' ? 1 : scale.refPx;
+  if (ex.unit === 'torso') { scale.refPx = median(track.torso); scale.mPerPx = heightM * 0.288; scale.basis = 'tronco (por cuadro)'; ctx0.legPx = scale.refPx; }
+  const tpOf = (k) => (k === 'hip' ? track.hipY : k === 'wr' ? track.wrY : track[k] && k !== 'sh' ? track[k] : track.shY);
+  const sigRef = ex.unit === 'torso' ? 1 : scale.refPx;
   const sig = tpOf(ex.rep[0]).map((y) => ex.rep[1] * y / sigRef);
-  const sigS = gaussianSmooth(sig, Math.max(1, clean.fps * 0.06));
-  let { reps: raw, range } = detectReps(sigS, clean.t, ex.minRange, ex.concentric === 0, exKey === 'pullup');
-  if (exKey === 'pullup') {
+  // calistenia (cámara en mano, contraluz): primero se quitan los saltos sueltos de detección
+  const sigM = ex.unit === 'torso' ? medianFilter(sig, Math.round(clean.fps * 0.15)) : sig;
+  const sigS = gaussianSmooth(sigM, Math.max(1, clean.fps * 0.06));
+  let { reps: raw, range } = exKey === 'muscleup'
+    ? detectMuscleUps(sigS, clean.t, clean.fps, track)
+    : detectReps(sigS, clean.t, ex.minRange, ex.concentric === 0, ex.unit === 'torso');
+  if (exKey === 'pullup' || exKey === 'legraise') {
     // descarta lo que pasa al subirse o soltarse de la barra (manos fuera de la barra cerca de la rep)
     const pad = Math.round(clean.fps * 0.2);
     raw = raw.filter((r) => { for (let i = Math.max(0, r.i0 - pad); i <= Math.min(clean.n - 1, r.i1 + pad); i++) if (!track.hanging[i]) return false; return true; });
+  }
+  if (ex.unit === 'torso') {
+    // sin movimiento real de la articulación principal (p. ej. el codo) no es una rep: es un salto o un error de detección
+    const prim = series[ex.signal];
+    raw = raw.filter((r) => { const v = prim.slice(r.i0, r.i1 + 1).filter(Number.isFinite); return v.length && Math.max(...v) - Math.min(...v) >= 25; });
   }
   let viewNote = null;
   if (view === 'frontal' && !(opts.view && opts.view !== 'auto') && raw.length && ['squat', 'lunge', 'deadlift'].includes(exKey)) {
@@ -646,7 +837,7 @@ export function analyze(poseData, opts = {}) {
 
   const tp = tpOf(ex.trackPoint);
   const vel = derivative(gaussianSmooth(tp, Math.max(1, clean.fps * 0.05)), dt).map((v) => -v * scale.mPerPx); // + = hacia arriba (m/s)
-  const ctx = { series, track, view, legPx: ctx0.legPx, t: clean.t };
+  const ctx = { series, track, view, legPx: ctx0.legPx, t: clean.t, pts: clean.pts, fps: clean.fps };
 
   const reps = raw.map((r, k) => {
     const conA = ex.concentric === 1 ? r.iBot1 : r.i0;
@@ -742,7 +933,7 @@ export function ghostPoints(res, t, refN) {
   const C = res.pts[frameAtTime(res, t)];
   const anchor = (Q) => mid(Q[L.lAn], Q[L.rAn]);
   const ex = EXERCISES[res.exercise];
-  if (res.exercise === 'pullup') {
+  if (EXERCISES[res.exercise].anchor === 'hands') {
     const tor = (Q) => dist(mid(Q[L.lSh], Q[L.rSh]), mid(Q[L.lHip], Q[L.rHip])) || 1;
     const aP = mid(P[L.lWr], P[L.rWr]), aC = mid(C[L.lWr], C[L.rWr]), k = tor(C) / tor(P);
     return P.map((p) => ({ x: (p.x - aP.x) * k + aC.x, y: (p.y - aP.y) * k + aC.y }));
