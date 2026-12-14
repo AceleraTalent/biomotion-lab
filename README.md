@@ -40,4 +40,6 @@ Ejercicios: sentadilla, peso muerto, flexión de brazos, curl de bíceps, press 
 
 https://aceleratalent.github.io/biomotion-lab/ — botón **«Ver ejemplo: sentadilla»** para ver un análisis ya hecho sin subir nada.
 
+Botón **«Ver ejemplo: dominadas»**: 15 dominadas grabadas con el celular en mano (`sample/dominadas.mp4`, sin audio, con poses en `sample/dominadas.pose.json`).
+
 Video de ejemplo (`sample/sentadilla.webm`): «Kettlebell Goblet Squat», de Taco fleur, Wikimedia Commons, licencia CC BY-SA 4.0. Las poses de ese video vienen precalculadas en `sample/sentadilla.pose.json` para que la carga sea instantánea.

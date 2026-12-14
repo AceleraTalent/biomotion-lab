@@ -5,3 +5,4 @@ node_modules/
 .DS_Store
 !sample/*.pose.json
 !sample/*.webm
+!sample/*.mp4
