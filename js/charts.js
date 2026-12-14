@@ -49,8 +49,12 @@ export function timelineChart(container, res, { onSeek } = {}) {
   // bandas de repetición
   for (const r of res.reps) {
     el('rect', { x: X(r.t0), y: m.t, width: Math.max(1, X(r.t1) - X(r.t0)), height: H - m.t - m.b, class: 'repband' }, svg);
-    const tx = el('text', { x: (X(r.t0) + X(r.t1)) / 2, y: m.t + 12, class: 'axis', 'text-anchor': 'middle' }, svg);
-    tx.textContent = `R${r.n}`;
+    // en pantallas angostas se rotulan solo algunas reps para que no se encimen
+    const every = Math.ceil(22 / Math.max(1, (W - m.l - m.r) / res.reps.length));
+    if ((r.n - 1) % every === 0) {
+      const tx = el('text', { x: (X(r.t0) + X(r.t1)) / 2, y: m.t + 12, class: 'axis', 'text-anchor': 'middle' }, svg);
+      tx.textContent = `R${r.n}`;
+    }
   }
   for (const v of niceTicks(lo, hi, 4)) {
     el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: 'grid' }, svg);
@@ -150,8 +154,9 @@ export function barChart(container, res, { metric, label, unit, digits = 2, onPi
     const r = Math.min(4, h, bw / 2);
     const d = `M${x},${H - m.b}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${H - m.b}Z`;
     const bar = el('path', { d, fill: 'var(--series-1)', class: 'bar' }, svg);
-    el('text', { x: X(i), y: y - 6, class: 'val', 'text-anchor': 'middle' }, svg).textContent = v.toFixed(digits);
-    el('text', { x: X(i), y: H - 8, class: 'axis', 'text-anchor': 'middle' }, svg).textContent = `R${res.reps[i].n}`;
+    const slot = (W - m.l - m.r) / n, every = Math.ceil(24 / slot);
+    if (slot >= 7 * (digits + 2)) el('text', { x: X(i), y: y - 6, class: 'val', 'text-anchor': 'middle' }, svg).textContent = v.toFixed(digits);
+    if (i % every === 0) el('text', { x: X(i), y: H - 8, class: 'axis', 'text-anchor': 'middle' }, svg).textContent = `R${res.reps[i].n}`;
     const hit = el('rect', { x: X(i) - (W - m.l - m.r) / n / 2, y: m.t - 10, width: (W - m.l - m.r) / n, height: H - m.t - m.b + 10, fill: 'transparent', style: 'cursor:pointer' }, svg);
     hit.addEventListener('pointerenter', () => { bar.classList.add('hover'); tip.innerHTML = `<b>Rep ${res.reps[i].n}</b><div>${label}<span>${v.toFixed(digits)} ${unit}</span></div>`; tip.style.left = `${Math.min(X(i) / W * svg.getBoundingClientRect().width + 10, svg.getBoundingClientRect().width - 160)}px`; tip.style.top = '4px'; tip.style.display = 'block'; });
     hit.addEventListener('pointerleave', () => { bar.classList.remove('hover'); tip.style.display = 'none'; });

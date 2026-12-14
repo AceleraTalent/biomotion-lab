@@ -168,6 +168,14 @@ const scoreClass = (s) => (s >= 85 ? 'ok' : s >= 70 ? 'warn' : 'bad');
 const scoreColor = (s) => ({ ok: 'var(--good)', warn: 'var(--warning)', bad: 'var(--critical)' }[scoreClass(s)]);
 const ICON = { ok: '✓', warn: '!', bad: '✕' };
 
+let lastW = window.innerWidth, resizeT = null;
+window.addEventListener('resize', () => {
+  if (window.innerWidth === lastW) return; // la barra del navegador del celular cambia solo la altura
+  lastW = window.innerWidth;
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => { if (state.res && !$('results').classList.contains('hidden')) renderAll(); }, 200);
+});
+
 function renderAll() {
   const res = state.res, ex = EXERCISES[res.exercise];
   $('resTitle').textContent = `${res.exerciseName} · ${res.reps.length} ${res.reps.length === 1 ? 'repetición' : 'repeticiones'}`;
@@ -204,9 +212,10 @@ function renderAll() {
   // tarjetas de reps
   const best = res.refRep;
   $('reps').innerHTML = res.reps.map((r) => `
-    <div class="rep" data-n="${r.n}">
+    <div class="rep${state.openRep === r.n ? ' open' : ''}" data-n="${r.n}">
       <div class="top"><span class="num">Rep ${r.n}</span>${r.n === state.refRep ? '<span class="badge ok" style="background:rgba(0,208,170,.15);color:var(--ghost)">fantasma</span>' : ''}${r.n === best ? '<span class="badge ok">mejor</span>' : ''}
         <span class="sc" style="color:${scoreColor(r.score)}">${Math.round(r.score)}</span></div>
+      <div class="brief">${fmt(r.duration, 2)} s · ${fmt(r.mcv)} m/s${(() => { const f = r.checks.filter((c) => c.status !== 'ok').length; return f ? ` · <span class="${r.checks.some((c) => c.status === 'bad') ? 'bad' : 'warn'}">${f} ${f === 1 ? 'aviso' : 'avisos'}</span>` : ' · <span class="ok">todo bien</span>'; })()}<span class="chev">▾</span></div>
       <div class="meta">
         <div>Duración<b>${fmt(r.duration, 2)} s</b></div>
         <div>${ex.phases[0]}<b>${fmtU(r.phase1, 2, ' s')}</b></div>
@@ -224,11 +233,16 @@ function renderAll() {
     card.addEventListener('click', (e) => {
       const n = +card.dataset.n, r = res.reps.find((x) => x.n === n);
       if (e.target.dataset.ghost) { state.refRep = +e.target.dataset.ghost; renderAll(); return; }
+      // celular: la tarjeta se abre/cierra al tocar el encabezado
+      if (e.target.closest('.top, .brief')) { state.openRep = state.openRep === n ? null : n; document.querySelectorAll('.rep').forEach((c) => c.classList.toggle('open', +c.dataset.n === state.openRep)); }
       const li = e.target.closest('li[data-f]');
       video.pause();
       if (li) { seekTo(res.t[+li.dataset.f]); return; }
       state.loopRep = n; seekTo(r.t0);
       phaseChart($('chPhase'), res, { highlight: n });
+      // en celular el video queda arriba, fuera de vista: llévalo a pantalla
+      const st = $('stage').getBoundingClientRect();
+      if (st.bottom < 60 || st.top > window.innerHeight * 0.5) $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
 
@@ -240,9 +254,9 @@ function renderAll() {
   barChart($('chDur'), res, { metric: 'duration', label: 'Duración', unit: 's', digits: 1, onPick: (r) => seekTo(r.t0) });
 
   // tabla
-  $('repTable').innerHTML = res.reps.length ? `<table><thead><tr><th>Rep</th><th>Puntaje</th><th>Duración (s)</th><th>${ex.phases[0]} (s)</th><th>Pausa (s)</th><th>${ex.phases[1]} (s)</th><th>Rango (°)</th><th>Vel. media (m/s)</th><th>Pico (m/s)</th><th>Desv. fantasma</th></tr></thead><tbody>
+  $('repTable').innerHTML = res.reps.length ? `<div class="tablewrap"><table><thead><tr><th>Rep</th><th>Puntaje</th><th>Duración (s)</th><th>${ex.phases[0]} (s)</th><th>Pausa (s)</th><th>${ex.phases[1]} (s)</th><th>Rango (°)</th><th>Vel. media (m/s)</th><th>Pico (m/s)</th><th>Desv. fantasma</th></tr></thead><tbody>
     ${res.reps.map((r) => `<tr><td>${r.n}</td><td>${Math.round(r.score)}</td><td>${fmt(r.duration)}</td><td>${fmt(r.phase1)}</td><td>${fmt(r.pause)}</td><td>${fmt(r.phase2)}</td><td>${fmt(r.rom, 0)}</td><td>${fmt(r.mcv)}</td><td>${fmt(r.pv)}</td><td>${r.n === state.refRep ? '—' : fmt(r.ghostDev, 1) + '%'}</td></tr>`).join('')}
-    </tbody></table>` : '<p class="muted">Sin repeticiones.</p>';
+    </tbody></table></div>` : '<p class="muted">Sin repeticiones.</p>';
   $('scaleNote').textContent = `${res.viewNote ? res.viewNote + ' ' : ''}Vista ${res.view}, lado ${res.side === 'L' ? 'izquierdo' : 'derecho'}. Persona detectada en ${(res.detected * 100).toFixed(0)}% de los cuadros. Velocidades estimadas a partir de la longitud de ${res.scale.basis} y una estatura de ${Math.round(res.heightM * 100)} cm: úsalas para comparar reps entre sí, no como medición de laboratorio.`;
   if (state.demo && state.file.name.includes('sentadilla')) $('scaleNote').insertAdjacentHTML('beforeend', '<div class="credit">Video de ejemplo: «Kettlebell Goblet Squat», Taco fleur, Wikimedia Commons, CC BY-SA 4.0.</div>');
   draw();
